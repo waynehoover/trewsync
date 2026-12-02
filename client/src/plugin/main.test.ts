@@ -4121,6 +4121,50 @@ describe("on a phone", () => {
       Platform.isMobileApp = false;
     }
   }, 300_000);
+
+  /**
+   * Android suspends a backgrounded Obsidian and its socket dies there, so
+   * every reopen found it closed (code 1006) and announced "Offline" a moment
+   * before the reconnect fixed it. Only a phone still offline after the grace
+   * is told, and reconnect attempts in between do not restart the grace.
+   */
+  it("tells a phone it is offline only when it stays offline", async () => {
+    Platform.isMobileApp = true;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      const { plugin } = await load();
+      const set = (s: unknown) => (plugin as unknown as { setState(s: unknown): void }).setState(s);
+      const offline = {
+        kind: "offline",
+        why: "the connection closed: code 1006",
+        retryAt: 0,
+        refused: false,
+      };
+      const told = () => notices.filter((n) => n.message.includes("Offline"));
+      notices.length = 0;
+
+      set(offline);
+      await vi.advanceTimersByTimeAsync(5_000);
+      set({ kind: "connecting" });
+      set({ kind: "syncing", since: Date.now() });
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(told(), "a drop the reconnect fixed was announced").toHaveLength(0);
+
+      set(offline);
+      await vi.advanceTimersByTimeAsync(10_000);
+      set({ kind: "connecting" });
+      set({ ...offline, why: "no route to host" });
+      await vi.advanceTimersByTimeAsync(19_000);
+      expect(told()).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(told().map((n) => n.message)).toEqual([
+        expect.stringMatching(/Offline: no route to host/),
+      ]);
+    } finally {
+      vi.useRealTimers();
+      Platform.isMobileApp = false;
+    }
+  });
 });
 
 describe("recovery taps and late responses", () => {

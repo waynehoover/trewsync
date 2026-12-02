@@ -1671,6 +1671,8 @@ export default class TrewPlugin extends Plugin {
   private clearTimers(): void {
     if (this.nudgeTimer !== undefined) window.clearTimeout(this.nudgeTimer);
     this.nudgeTimer = undefined;
+    window.clearTimeout(this.offlineNoticeTimer);
+    this.offlineNoticeTimer = undefined;
     this.working(undefined);
   }
 
@@ -4338,6 +4340,9 @@ export default class TrewPlugin extends Plugin {
   /** The condition a Notice has already been shown for, so it is shown once. */
   private toldOnAPhone: "attention" | "offline" | undefined;
   private lastToldOnAPhone = 0;
+  /** The offline Notice waiting out its grace, and the state it will describe. */
+  private offlineNoticeTimer: number | undefined;
+  private offlineState: State | undefined;
 
   /**
    * Puts the two states a phone most needs where a phone can see them (R083-16).
@@ -4355,6 +4360,10 @@ export default class TrewPlugin extends Plugin {
    */
   private announceOnAPhone(state: State): void {
     if (!Platform.isMobileApp) return;
+    // A reconnect attempt is neither: offline, then connecting, then offline
+    // again is one stretch offline, and connecting, then syncing ends it.
+    if (state.kind === "connecting") return;
+    if (state.kind === "offline") this.offlineState = state;
     const now =
       state.kind === "offline"
         ? "offline"
@@ -4363,7 +4372,26 @@ export default class TrewPlugin extends Plugin {
           : undefined;
     if (now === this.toldOnAPhone) return;
     this.toldOnAPhone = now;
+    window.clearTimeout(this.offlineNoticeTimer);
+    this.offlineNoticeTimer = undefined;
     if (now === undefined) return;
+    if (now === "offline") {
+      // Not at once. Android suspends a backgrounded Obsidian and its socket
+      // dies there, so reopening the app finds it closed (code 1006) and
+      // reconnects within seconds. Announcing that drop told the person
+      // something already fixed, every time they opened the app. A phone
+      // still offline after the grace is worth telling.
+      this.offlineNoticeTimer = window.setTimeout(() => {
+        this.offlineNoticeTimer = undefined;
+        if (this.toldOnAPhone === "offline" && this.offlineState)
+          this.tellOnAPhone(this.offlineState);
+      }, PHONE_OFFLINE_GRACE_MS);
+      return;
+    }
+    this.tellOnAPhone(state);
+  }
+
+  private tellOnAPhone(state: State): void {
     // And not more than once every few minutes. A phone's radio drops and
     // comes back on its own, and a Notice per drop is a plugin talking over
     // somebody who is trying to write. The state is on the ribbon either way;
@@ -4781,6 +4809,13 @@ function toneFor(state: State): string {
  * drop. Five minutes is long enough that the second one means something.
  */
 const PHONE_NOTICE_GAP_MS = 5 * 60_000;
+
+/**
+ * How long a phone stays offline before it says so. Longer than reopening a
+ * suspended app takes to reconnect, short enough that a phone that really is
+ * offline is told while the person is still looking.
+ */
+const PHONE_OFFLINE_GRACE_MS = 30_000;
 
 /**
  * How many outstanding paths the panel names before it stops being a message.
