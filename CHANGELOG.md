@@ -11,6 +11,18 @@ client can talk; upgrade the server first.
 
 ## Unreleased
 
+## 0.16.10, plugin (2026-12-02)
+
+Works with trewd 0.15.0 or later, as 0.16.9 does. The server is unchanged.
+
+### Plugin
+
+- On a phone, reopening Obsidian no longer shows "Offline: the connection
+  closed: code 1006" every time. Android closes the connection of an app in
+  the background, and the plugin reconnects within seconds of reopening; the
+  notice now waits 30 seconds and appears only if the phone is still offline.
+  The ribbon icon still shows the offline state at once.
+
 ## 0.16.9, plugin, 0.15.4, server, and trew 0.14.3 (2026-11-27)
 
 Fixes from a second review of the whole project, most of them about keeping
