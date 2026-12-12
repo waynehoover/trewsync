@@ -11,6 +11,17 @@ client can talk; upgrade the server first.
 
 ## Unreleased
 
+## 0.16.11, plugin (2026-12-12)
+
+Works with trewd 0.15.0 or later, as 0.16.10 does. The server is unchanged.
+
+### Plugin
+
+- On a phone, reopening Obsidian no longer shows "Offline: the connection
+  closed: code 1006". 0.16.10 waited 30 seconds before saying so, but the
+  wait ran while Obsidian sat frozen in the background, so it was over the
+  moment the app was reopened. Only time with Obsidian on screen counts now.
+
 ## 0.16.10, plugin (2026-12-02)
 
 Works with trewd 0.15.0 or later, as 0.16.9 does. The server is unchanged.
