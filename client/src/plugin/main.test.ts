@@ -4165,6 +4165,61 @@ describe("on a phone", () => {
       Platform.isMobileApp = false;
     }
   });
+
+  /**
+   * Android resets the socket of an Obsidian sent to the background and then
+   * freezes it, so the grace timer came due while frozen and fired on reopen,
+   * ahead of the reconnect. Measured 2026-12-12 on a Pixel: the phone sent an
+   * RST 380 ms after Obsidian lost focus, and the Notice showed on reopening.
+   */
+  it("does not count time frozen or out of sight against a phone's offline grace", async () => {
+    Platform.isMobileApp = true;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    let visibility = "visible";
+    try {
+      const { plugin } = await load();
+      vi.stubGlobal("document", {
+        get visibilityState() {
+          return visibility;
+        },
+      });
+      const set = (s: unknown) => (plugin as unknown as { setState(s: unknown): void }).setState(s);
+      const offline = {
+        kind: "offline",
+        why: "the connection closed: code 1006",
+        retryAt: 0,
+        refused: false,
+      };
+      const told = () => notices.filter((n) => n.message.includes("Offline"));
+      notices.length = 0;
+
+      // Frozen: the wall clock moves a minute and no timer runs, then the
+      // overdue grace fires the moment the app is reopened.
+      set(offline);
+      vi.setSystemTime(Date.now() + 60_000);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(told(), "a grace that ran out while frozen was announced").toHaveLength(0);
+      set({ kind: "connecting" });
+      set({ kind: "syncing", since: Date.now() });
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(told()).toHaveLength(0);
+
+      // Hidden but running: nobody is looking, so the grace waits for them.
+      visibility = "hidden";
+      set(offline);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(told(), "a phone out of sight was told").toHaveLength(0);
+      visibility = "visible";
+      await vi.advanceTimersByTimeAsync(31_000);
+      expect(told().map((n) => n.message)).toEqual([
+        expect.stringMatching(/Offline: the connection closed/),
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+      Platform.isMobileApp = false;
+    }
+  });
 });
 
 describe("recovery taps and late responses", () => {

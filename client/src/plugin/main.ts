@@ -4381,14 +4381,33 @@ export default class TrewPlugin extends Plugin {
       // reconnects within seconds. Announcing that drop told the person
       // something already fixed, every time they opened the app. A phone
       // still offline after the grace is worth telling.
-      this.offlineNoticeTimer = window.setTimeout(() => {
-        this.offlineNoticeTimer = undefined;
-        if (this.toldOnAPhone === "offline" && this.offlineState)
-          this.tellOnAPhone(this.offlineState);
-      }, PHONE_OFFLINE_GRACE_MS);
+      this.armOfflineNotice();
       return;
     }
     this.tellOnAPhone(state);
+  }
+
+  /**
+   * Tells a phone it is offline once the grace has run while it was looked at.
+   *
+   * Measured on the wall clock, the grace ran out in the background: Android
+   * resets a backgrounded Obsidian's socket at once and then freezes the app,
+   * so its timer came due while frozen and fired the instant the app was
+   * reopened, ahead of the reconnect that reopening starts. A timer that
+   * fires late, or while the app is out of sight, starts the grace again.
+   */
+  private armOfflineNotice(): void {
+    const due = Date.now() + PHONE_OFFLINE_GRACE_MS;
+    this.offlineNoticeTimer = window.setTimeout(() => {
+      this.offlineNoticeTimer = undefined;
+      if (this.toldOnAPhone !== "offline" || !this.offlineState) return;
+      const hidden = typeof document !== "undefined" && document.visibilityState === "hidden";
+      if (hidden || Date.now() - due > PHONE_FROZEN_SLACK_MS) {
+        this.armOfflineNotice();
+        return;
+      }
+      this.tellOnAPhone(this.offlineState);
+    }, PHONE_OFFLINE_GRACE_MS);
   }
 
   private tellOnAPhone(state: State): void {
@@ -4816,6 +4835,12 @@ const PHONE_NOTICE_GAP_MS = 5 * 60_000;
  * offline is told while the person is still looking.
  */
 const PHONE_OFFLINE_GRACE_MS = 30_000;
+
+/**
+ * How late the offline grace may fire before it counts as the app having been
+ * frozen in the background rather than a busy main thread.
+ */
+const PHONE_FROZEN_SLACK_MS = 5_000;
 
 /**
  * How many outstanding paths the panel names before it stops being a message.
